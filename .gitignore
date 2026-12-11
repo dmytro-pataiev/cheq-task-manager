@@ -11,3 +11,5 @@ coverage/
 *.tfvars
 *.tfvars.json
 crash.log
+.idea/
+.junie/
