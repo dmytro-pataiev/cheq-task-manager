@@ -45,7 +45,7 @@ jobs:
             --image-ids imageTag="$GITHUB_SHA" --query 'images[0].imageId.imageDigest' --output text)
           if [[ "$digest" = None ]]; then
             aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
-            docker build --platform linux/amd64 -t "$image" apps/api
+            docker build --platform linux/amd64 -f apps/api/Dockerfile -t "$image" .
             docker push "$image"
             digest=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
               --image-ids imageTag="$GITHUB_SHA" --query 'images[0].imageId.imageDigest' --output text)

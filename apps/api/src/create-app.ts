@@ -1,11 +1,16 @@
 import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { AppModule } from './app.module';
 
 export async function createApp() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   configureApp(app);
+  const webRoot = process.env.WEB_ROOT;
+  if (webRoot) {
+    app.useStaticAssets(webRoot);
+  }
   return app;
 }
 

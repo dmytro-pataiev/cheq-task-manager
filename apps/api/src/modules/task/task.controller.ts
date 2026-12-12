@@ -20,5 +20,4 @@ export class TaskController {
   createTask(@Body() task: CreateTaskDto) {
     return this.app.create(task.title);
   }
-
 }
