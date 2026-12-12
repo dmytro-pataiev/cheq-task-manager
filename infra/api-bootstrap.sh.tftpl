@@ -1,37 +1,29 @@
 #!/bin/bash
 set -euo pipefail
 
-dnf -y install nodejs22 nodejs22-npm
-useradd --system --no-create-home --shell /sbin/nologin cheq-api
-install -d -m 755 /opt/cheq-api
-cd /opt/cheq-api
-for attempt in $(seq 1 12); do
-  if aws s3 cp '${object}' api.tar.gz --region '${region}'; then break; fi
-  sleep 5
-done
-tar -xzf api.tar.gz
-npm ci --omit=dev --no-audit --no-fund
-curl -fsS --retry 5 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o global-bundle.pem
+install -d -m 755 /opt/cheq-bin
+printf '%s' '${deploy}' | base64 -d > /opt/cheq-bin/deploy-api.sh
+chmod 755 /opt/cheq-bin/deploy-api.sh
 
-cat > /etc/systemd/system/cheq-api.service <<'UNIT'
+cat > /etc/systemd/system/cheq-container-bootstrap.service <<'UNIT'
 [Unit]
-Description=CHEQ Task Manager API
-After=network-online.target
+Description=Start the verified CHEQ API image from ECR on a fresh instance
+After=network-online.target docker.service
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
-Type=simple
-User=cheq-api
-WorkingDirectory=/opt/cheq-api
-Environment=RDS_CA_FILE=/opt/cheq-api/global-bundle.pem
-ExecStart=/usr/bin/node db/start-rds.cjs ${region} ${endpoint} ${secret_arn}
+Type=oneshot
+ExecCondition=/usr/bin/bash -c '! docker inspect cheq-api >/dev/null 2>&1'
+ExecStart=/usr/bin/bash /opt/cheq-bin/deploy-api.sh ${region} stable
 Restart=on-failure
-RestartSec=10
-NoNewPrivileges=true
+RestartSec=30
+RemainAfterExit=true
 
 [Install]
 WantedBy=multi-user.target
 UNIT
 
 systemctl daemon-reload
-systemctl enable --now cheq-api.service
+systemctl enable cheq-container-bootstrap.service
+systemctl start --no-block cheq-container-bootstrap.service

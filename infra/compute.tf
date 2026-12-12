@@ -67,10 +67,8 @@ resource "aws_launch_template" "api" {
   image_id      = var.ec2_ami_id
   instance_type = "t3.micro"
   user_data = base64encode(templatefile("${path.module}/api-bootstrap.sh.tftpl", {
-    region     = var.region
-    object     = "s3://${aws_s3_bucket.api.id}/${aws_s3_object.api.key}"
-    endpoint   = aws_db_instance.postgres.address
-    secret_arn = aws_secretsmanager_secret.postgres_api.arn
+    region = var.region
+    deploy = filebase64("${path.module}/deploy-api.sh")
   }))
 
   iam_instance_profile {
@@ -109,7 +107,7 @@ resource "aws_autoscaling_group" "api" {
     propagate_at_launch = true
   }
 
-  depends_on = [aws_route_table_association.app, aws_iam_role_policy_attachment.ssm, aws_iam_role_policy.api_artifact, aws_iam_role_policy.postgres_api_secret, aws_lb_listener.http]
+  depends_on = [aws_route_table_association.app, aws_iam_role_policy_attachment.ssm, aws_iam_role_policy.api_container, aws_iam_role_policy.postgres_api_secret, aws_lb_listener.http]
 }
 
 output "load_balancer_url" {

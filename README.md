@@ -26,15 +26,7 @@ Terraform provisions a single-AZ PostgreSQL RDS instance in a subnet group spann
 
 The dedicated VPC spans two availability zones, with public ALB subnets, private API subnets and isolated database subnets. The ALB listens on HTTP port 80 for the demo and checks `/health` on port 3000. The Auto Scaling group maintains two private instances. One NAT gateway supplies outbound HTTPS for SSM and package or image downloads; it is a single point of failure for that outbound path. Set `ec2_ami_id` to a pinned Amazon Linux 2023 x86_64 image for the selected region.
 
-Build and package the API before planning infrastructure changes:
-
-```sh
-npm ci --prefix apps/api
-npm run build --prefix apps/api
-COPYFILE_DISABLE=1 tar -czf infra/api-release.tar.gz -C apps/api dist db package.json package-lock.json
-```
-
-Set `api_artifact_path=api-release.tar.gz`. Terraform uploads the artifact to private S3. New EC2 hosts download it and run NestJS as a dedicated systemd user, with a connection check using `cheq_api` before listening. The ALB begins serving after the database schema and role are available. For the one-time migration from the old VPC, review a plan with `-replace=aws_db_instance.postgres`; the replacement starts with an empty database. This infrastructure bootstrap is separate from the planned Docker release workflow.
+New EC2 hosts start the verified `stable` image from ECR at first boot. The bootstrap retries if that image is unavailable. For a fresh environment, initialize the database schema and role before the first **Deploy API** run. The initial workflow can bring up an empty target group; subsequent releases require both existing targets to be healthy before rollout.
 
 RDS manages the bootstrap password in Secrets Manager. Terraform also creates a separate secret container, exposed as `postgres_api_secret_arn`. Initialize it outside Terraform with a JSON value containing `username: "cheq_api"` and a generated `password`. This keeps the password out of Terraform state. The EC2 role can read the two named secrets.
 
@@ -57,7 +49,7 @@ This first milestone checks remote command execution. Application delivery and t
    terraform -chdir=infra apply
    ```
 
-   Terraform prompts for `region`, `availability_zones`, `github_oidc_subject`, `ec2_ami_id` and `api_artifact_path`. Store Terraform state securely outside Git.
+   Terraform prompts for `region`, `availability_zones`, `github_oidc_subject` and `ec2_ami_id`. Store Terraform state securely outside Git.
 3. Set GitHub Actions repository variables `AWS_REGION`, `AWS_ROLE_ARN` (Terraform output `github_role_arn`) and `AWS_ASG_NAME` (output `autoscaling_group_name`).
 4. Wait for both instances to register with Systems Manager. Run **EC2 SSM smoke test** on `main` or push a commit to `main`. The job discovers the current two instances from the ASG and expects `cheq-ssm-ok` from each.
 
@@ -65,6 +57,6 @@ The GitHub role trusts only this repository's `main` branch and its SSM command 
 
 ## Deploy the API image
 
-The **Deploy API** workflow runs Jest, builds the non-root image from `apps/api/Dockerfile`, and pushes it to ECR using the commit SHA. It drains one instance at a time from the ALB, deploys the exact image digest over SSM, checks local HTTP and database access, and waits for the target to be healthy before proceeding. A failed local rollout restores the previous container or, during migration, the previous systemd service. An unsuccessful rollout stops before updating the next host.
+The **Deploy API** workflow runs Jest, builds the non-root image from `apps/api/Dockerfile`, and pushes it to ECR using the commit SHA. It drains one instance at a time from the ALB, deploys the exact image digest over SSM, checks local HTTP and database access, and waits for the target to be healthy before proceeding. A failed local rollout restores the previous container. An unsuccessful rollout stops before updating the next host.
 
 After both targets pass, the workflow gives the verified digest the `stable` tag for replacement instances. Database credentials are retrieved from the API secret on the host. The bootstrap database schema and role must already exist.

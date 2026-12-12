@@ -20,9 +20,21 @@ healthy() {
   [[ "$state" = healthy ]]
 }
 
+healthy_count=0
 for instance in "${instances[@]}"; do
-  healthy "$instance" || { echo "$instance is not healthy before rollout" >&2; exit 1; }
+  if healthy "$instance"; then healthy_count=$((healthy_count+1)); fi
 done
+bootstrap=false
+if [[ "$healthy_count" -ne 2 ]]; then
+  stable=$(aws ecr batch-get-image --repository-name "${ECR_REPOSITORY:?}" \
+    --image-ids imageTag=stable --query 'images[0].imageId.imageDigest' --output text)
+  if [[ "$healthy_count" -eq 0 && "$stable" = None ]]; then
+    bootstrap=true
+  else
+    echo "Expected two healthy ALB targets before rollout; found $healthy_count" >&2
+    exit 1
+  fi
+fi
 
 payload=$(base64 < "$(dirname "$0")/deploy-api.sh" | tr -d '\n')
 remote="set -e; script=\$(mktemp); trap 'unlink \"\$script\"' EXIT; printf '%s' '$payload' | base64 -d > \"\$script\"; bash \"\$script\" '$AWS_REGION' '$RELEASE'"
@@ -38,8 +50,12 @@ trap restore_registration EXIT
 for index in 0 1; do
   instance=${instances[$index]}
   peer=${instances[$((1-index))]}
-  healthy "$peer" || { echo "Peer $peer is not healthy; stopping rollout" >&2; exit 1; }
-  echo "Draining $instance; $peer continues serving"
+  if [[ "$bootstrap" = true && "$index" = 0 ]]; then
+    echo "Bootstrapping the first target $instance"
+  else
+    healthy "$peer" || { echo "Peer $peer is not healthy; stopping rollout" >&2; exit 1; }
+    echo "Draining $instance; $peer continues serving"
+  fi
   drained=$instance
   aws elbv2 deregister-targets --target-group-arn "$target_group" --targets "Id=$instance"
   aws elbv2 wait target-deregistered --target-group-arn "$target_group" --targets "Id=$instance"
