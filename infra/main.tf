@@ -17,11 +17,6 @@ variable "github_oidc_subject" {
   type        = string
 }
 
-variable "subnet_id" {
-  description = "Existing public subnet with a route to an internet gateway."
-  type        = string
-}
-
 variable "github_oidc_provider_arn" {
   description = "Existing GitHub OIDC provider ARN, if already configured in this AWS account."
   type        = string
@@ -32,17 +27,14 @@ provider "aws" {
   region = var.region
 }
 
-data "aws_subnet" "demo" {
-  id = var.subnet_id
-}
-
-data "aws_ssm_parameter" "ami" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+variable "ec2_ami_id" {
+  description = "Pinned Amazon Linux 2023 x86_64 AMI in the target region."
+  type        = string
 }
 
 resource "aws_security_group" "instance" {
   name_prefix = "cheq-demo-"
-  vpc_id      = data.aws_subnet.demo.vpc_id
+  vpc_id      = aws_vpc.app.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "https" {
@@ -58,8 +50,8 @@ resource "aws_iam_role" "instance" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect = "Allow"
-      Action = "sts:AssumeRole"
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
       Principal = { Service = "ec2.amazonaws.com" }
     }]
   })
@@ -73,21 +65,6 @@ resource "aws_iam_role_policy_attachment" "ssm" {
 resource "aws_iam_instance_profile" "instance" {
   name_prefix = "cheq-demo-"
   role        = aws_iam_role.instance.name
-}
-
-resource "aws_instance" "demo" {
-  ami                         = data.aws_ssm_parameter.ami.value
-  instance_type               = "t3.micro"
-  subnet_id                   = var.subnet_id
-  associate_public_ip_address = true
-  vpc_security_group_ids      = [aws_security_group.instance.id]
-  iam_instance_profile        = aws_iam_instance_profile.instance.name
-
-  metadata_options {
-    http_tokens = "required"
-  }
-
-  tags = { Name = "cheq-task-manager" }
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
@@ -122,16 +99,21 @@ resource "aws_iam_role_policy" "run_command" {
     Version = "2012-10-17"
     Statement = [
       {
-        Effect = "Allow"
-        Action = "ssm:SendCommand"
-        Resource = [
-          "arn:aws:ssm:${var.region}::document/AWS-RunShellScript",
-          aws_instance.demo.arn
-        ]
+        Effect   = "Allow"
+        Action   = "ssm:SendCommand"
+        Resource = "arn:aws:ssm:${var.region}::document/AWS-RunShellScript"
       },
       {
         Effect   = "Allow"
-        Action   = "ssm:GetCommandInvocation"
+        Action   = "ssm:SendCommand"
+        Resource = "arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:instance/*"
+        Condition = {
+          StringEquals = { "ssm:resourceTag/CheqFleet" = local.fleet_tag }
+        }
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:GetCommandInvocation", "autoscaling:DescribeAutoScalingGroups"]
         Resource = "*"
       }
     ]
@@ -142,6 +124,4 @@ output "github_role_arn" {
   value = aws_iam_role.github.arn
 }
 
-output "instance_id" {
-  value = aws_instance.demo.id
-}
+data "aws_caller_identity" "current" {}

@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      ASG_NAME: ${{ vars.AWS_ASG_NAME }}
     steps:
       - name: Authenticate to AWS
         uses: aws-actions/configure-aws-credentials@v4
@@ -22,21 +22,31 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Verify that SSM executes a command on EC2
+      - name: Verify SSM on both private API instances
         shell: bash
         run: |
-          : "${INSTANCE_ID:?Set the EC2_INSTANCE_ID repository variable}"
+          : "${ASG_NAME:?Set the AWS_ASG_NAME repository variable}"
+          fleet=$(aws autoscaling describe-auto-scaling-groups \
+            --auto-scaling-group-names "$ASG_NAME" --output json)
+          mapfile -t instances < <(jq -r '.AutoScalingGroups[].Instances[] |
+            select(.LifecycleState == "InService" and .HealthStatus == "Healthy") | .InstanceId' <<<"$fleet")
+          if [[ "${#instances[@]}" -ne 2 ]]; then
+            echo "Expected two InService instances, found ${#instances[@]}" >&2
+            exit 1
+          fi
           command_id=$(aws ssm send-command \
-            --instance-ids "$INSTANCE_ID" \
+            --instance-ids "${instances[@]}" \
             --document-name AWS-RunShellScript \
             --parameters '{"commands":["echo cheq-ssm-ok"]}' \
             --query Command.CommandId --output text)
-          if ! aws ssm wait command-executed --command-id "$command_id" --instance-id "$INSTANCE_ID"; then
-            aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID"
-            exit 1
-          fi
-          output=$(aws ssm get-command-invocation \
-            --command-id "$command_id" --instance-id "$INSTANCE_ID" \
-            --query StandardOutputContent --output text)
-          test "$output" = cheq-ssm-ok
-          echo "$output"
+          for instance_id in "${instances[@]}"; do
+            if ! aws ssm wait command-executed --command-id "$command_id" --instance-id "$instance_id"; then
+              aws ssm get-command-invocation --command-id "$command_id" --instance-id "$instance_id"
+              exit 1
+            fi
+            output=$(aws ssm get-command-invocation \
+              --command-id "$command_id" --instance-id "$instance_id" \
+              --query StandardOutputContent --output text)
+            test "$output" = cheq-ssm-ok
+            echo "$instance_id: $output"
+          done

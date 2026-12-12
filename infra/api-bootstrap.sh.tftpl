@@ -1,0 +1,37 @@
+#!/bin/bash
+set -euo pipefail
+
+dnf -y install nodejs22 nodejs22-npm
+useradd --system --no-create-home --shell /sbin/nologin cheq-api
+install -d -m 755 /opt/cheq-api
+cd /opt/cheq-api
+for attempt in $(seq 1 12); do
+  if aws s3 cp '${object}' api.tar.gz --region '${region}'; then break; fi
+  sleep 5
+done
+tar -xzf api.tar.gz
+npm ci --omit=dev --no-audit --no-fund
+curl -fsS --retry 5 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o global-bundle.pem
+
+cat > /etc/systemd/system/cheq-api.service <<'UNIT'
+[Unit]
+Description=CHEQ Task Manager API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cheq-api
+WorkingDirectory=/opt/cheq-api
+Environment=RDS_CA_FILE=/opt/cheq-api/global-bundle.pem
+ExecStart=/usr/bin/node db/start-rds.cjs ${region} ${endpoint} ${secret_arn}
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now cheq-api.service

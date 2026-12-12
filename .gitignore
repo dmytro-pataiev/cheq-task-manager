@@ -8,6 +8,7 @@ coverage/
 *.tfstate
 *.tfstate.*
 *.tfplan
+infra/api-release.tar.gz
 *.tfvars
 *.tfvars.json
 crash.log
