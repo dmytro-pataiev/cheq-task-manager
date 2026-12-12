@@ -1,0 +1,74 @@
+name: Deploy API
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cheq-api-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ASG_NAME: ${{ vars.AWS_ASG_NAME }}
+      ECR_REPOSITORY: cheq-task-manager-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix apps/api
+      - run: npm test
+      - name: Authenticate to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Build and publish the immutable image
+        id: image
+        shell: bash
+        run: |
+          account=$(aws sts get-caller-identity --query Account --output text)
+          registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
+          image="$registry/$ECR_REPOSITORY:$GITHUB_SHA"
+          digest=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$GITHUB_SHA" --query 'images[0].imageId.imageDigest' --output text)
+          if [[ "$digest" = None ]]; then
+            aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+            docker build --platform linux/amd64 -t "$image" apps/api
+            docker push "$image"
+            digest=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+              --image-ids imageTag="$GITHUB_SHA" --query 'images[0].imageId.imageDigest' --output text)
+          fi
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Roll out to both ALB targets
+        shell: bash
+        env:
+          RELEASE: ${{ steps.image.outputs.digest }}
+        run: bash infra/rollout-api.sh
+
+      - name: Promote the verified image for replacement instances
+        env:
+          RELEASE: ${{ steps.image.outputs.digest }}
+        shell: bash
+        run: |
+          stable=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag=stable --query 'images[0].imageId.imageDigest' --output text)
+          if [[ "$stable" != "$RELEASE" ]]; then
+            manifest=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+              --image-ids imageDigest="$RELEASE" --query 'images[0].imageManifest' --output text)
+            aws ecr put-image --repository-name "$ECR_REPOSITORY" \
+              --image-tag stable --image-manifest "$manifest" --query image.imageId.imageDigest --output text
+          fi

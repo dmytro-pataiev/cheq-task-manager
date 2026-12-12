@@ -62,3 +62,9 @@ This first milestone checks remote command execution. Application delivery and t
 4. Wait for both instances to register with Systems Manager. Run **EC2 SSM smoke test** on `main` or push a commit to `main`. The job discovers the current two instances from the ASG and expects `cheq-ssm-ok` from each.
 
 The GitHub role trusts only this repository's `main` branch and its SSM command permission is scoped to EC2 instances with the fleet tag. Protect `main` accordingly.
+
+## Deploy the API image
+
+The **Deploy API** workflow runs Jest, builds the non-root image from `apps/api/Dockerfile`, and pushes it to ECR using the commit SHA. It drains one instance at a time from the ALB, deploys the exact image digest over SSM, checks local HTTP and database access, and waits for the target to be healthy before proceeding. A failed local rollout restores the previous container or, during migration, the previous systemd service. An unsuccessful rollout stops before updating the next host.
+
+After both targets pass, the workflow gives the verified digest the `stable` tag for replacement instances. Database credentials are retrieved from the API secret on the host. The bootstrap database schema and role must already exist.

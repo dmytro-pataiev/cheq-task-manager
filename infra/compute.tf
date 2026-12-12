@@ -37,14 +37,17 @@ resource "aws_lb" "app" {
 }
 
 resource "aws_lb_target_group" "api" {
-  name_prefix = "cheq-"
-  port        = 3000
-  protocol    = "HTTP"
-  vpc_id      = aws_vpc.app.id
+  name_prefix          = "cheq-"
+  port                 = 3000
+  protocol             = "HTTP"
+  vpc_id               = aws_vpc.app.id
+  deregistration_delay = 20
 
   health_check {
-    path    = "/health"
-    matcher = "200"
+    path              = "/health"
+    matcher           = "200"
+    interval          = 10
+    healthy_threshold = 2
   }
 }
 
