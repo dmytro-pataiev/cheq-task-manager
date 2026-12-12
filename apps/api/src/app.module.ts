@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
-import { AppController } from './app.controller';
-import { AppRepository } from './app.repository';
-import { AppService } from './app.service';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import {TaskModule} from "./modules/task/task.module";
+import {databaseOptions} from "./db/database.options";
 
 @Module({
-  controllers: [AppController],
-  providers: [AppService, AppRepository],
+  imports: [
+    TypeOrmModule.forRootAsync({ useFactory: () => ({ ...databaseOptions(), retryAttempts: 1 }) }),
+    TaskModule,
+  ],
 })
 export class AppModule {}

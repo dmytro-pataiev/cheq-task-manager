@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: '.nvmrc'
       - run: npm ci --prefix apps/api
       - run: npm test
       - name: Authenticate to AWS
@@ -52,6 +52,12 @@ jobs:
           fi
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Run database migrations
+        shell: bash
+        env:
+          RELEASE: ${{ steps.image.outputs.digest }}
+        run: bash infra/run-migrations.sh
 
       - name: Roll out to both ALB targets
         shell: bash

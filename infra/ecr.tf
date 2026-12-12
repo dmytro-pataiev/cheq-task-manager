@@ -14,9 +14,10 @@ resource "aws_ssm_parameter" "api_config" {
   name = "/cheq-task-manager/api/config"
   type = "String"
   value = jsonencode({
-    endpoint   = aws_db_instance.postgres.address
-    secret_arn = aws_secretsmanager_secret.postgres_api.arn
-    repository = aws_ecr_repository.api.repository_url
+    endpoint             = aws_db_instance.postgres.address
+    secret_arn           = aws_secretsmanager_secret.postgres_api.arn
+    migration_secret_arn = aws_db_instance.postgres.master_user_secret[0].secret_arn
+    repository           = aws_ecr_repository.api.repository_url
   })
 }
 

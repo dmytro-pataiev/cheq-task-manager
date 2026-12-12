@@ -3,7 +3,9 @@ set -euo pipefail
 
 region=${1:?AWS region required}
 release=${2:?Image digest or stable tag required}
+mode=${3:-deploy}
 [[ "$release" = stable || "$release" =~ ^sha256:[a-f0-9]{64}$ ]]
+[[ "$mode" = deploy || ( "$mode" = migrate && "$release" != stable ) ]]
 name=cheq-api
 work=/opt/cheq-container
 install -d -m 755 "$work"
@@ -18,7 +20,11 @@ systemctl enable --now docker
 config=$(aws ssm get-parameter --region "$region" --name /cheq-task-manager/api/config --query Parameter.Value --output text)
 repository=$(jq -er .repository <<<"$config")
 endpoint=$(jq -er .endpoint <<<"$config")
-secret_arn=$(jq -er .secret_arn <<<"$config")
+if [[ "$mode" = migrate ]]; then
+  secret_arn=$(jq -er '.migration_secret_arn // error("Apply Terraform to configure the migration secret ARN")' <<<"$config")
+else
+  secret_arn=$(jq -er .secret_arn <<<"$config")
+fi
 registry=${repository%%/*}
 image="$repository@$release"
 if [[ "$release" = stable ]]; then image="$repository:stable"; fi
@@ -35,6 +41,14 @@ user=$(jq -er '.username | @uri' <<<"$secret")
 password=$(jq -er '.password | @uri' <<<"$secret")
 export DATABASE_URL="postgresql://$user:$password@$endpoint:5432/cheq"
 unset secret password
+
+if [[ "$mode" = migrate ]]; then
+  docker run --rm --init --cap-drop ALL --security-opt no-new-privileges \
+    --env DATABASE_URL --env RDS_CA_FILE=/rds-ca.pem \
+    --mount "type=bind,src=$work/global-bundle.pem,dst=/rds-ca.pem,readonly" \
+    "$image" ./node_modules/.bin/typeorm migration:run -d dist/db/data-source.js
+  exit
+fi
 
 probe() {
   for attempt in $(seq 1 30); do

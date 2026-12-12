@@ -1,9 +1,6 @@
-import { Pool } from 'pg';
-import { AppRepository } from '../src/app.repository';
+import { databaseOptions } from '../src/db/database.options';
 
-jest.mock('pg');
-
-describe(AppRepository.name, () => {
+describe(databaseOptions.name, () => {
   const originalEnv = process.env;
 
   beforeEach(() => {
@@ -18,15 +15,16 @@ describe(AppRepository.name, () => {
   });
 
   it('requires an explicit database URL', () => {
-    expect(() => new AppRepository()).toThrow('DATABASE_URL is required');
+    expect(() => databaseOptions()).toThrow('DATABASE_URL is required');
   });
 
   it('uses the CA bundle and verifies TLS when configured for RDS', () => {
     process.env.DATABASE_URL = 'postgresql://example.invalid:5432/cheq';
     process.env.RDS_CA_FILE = __filename;
-    new AppRepository();
-    expect(Pool).toHaveBeenCalledWith(expect.objectContaining({
+    expect(databaseOptions()).toEqual(expect.objectContaining({
       ssl: { ca: expect.stringContaining('import'), rejectUnauthorized: true },
+      synchronize: false,
+      migrationsRun: false,
     }));
   });
 });
