@@ -2,7 +2,7 @@
 
 `apps/api` contains the NestJS API and Jest tests. `apps/web` contains the React/Vite SPA. Terraform lives in `infra`.
 
-[Live task manager](http://cheq-task-manager-1037534880.eu-north-1.elb.amazonaws.com/) · [API health](http://cheq-task-manager-1037534880.eu-north-1.elb.amazonaws.com/health)
+[Live task manager](http://cheq-task-manager-969172058.eu-north-1.elb.amazonaws.com/) · [API health](http://cheq-task-manager-969172058.eu-north-1.elb.amazonaws.com/health)
 
 ## Run the API locally
 
