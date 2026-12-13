@@ -7,8 +7,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "migration:run": "typeorm migration:run -d dist/db/data-source.js",
-    "start": "node dist/main.js",
+    "migration:run": "node --env-file-if-exists=.env ./node_modules/typeorm/cli.js migration:run -d dist/db/data-source.js",
+    "start": "node --env-file-if-exists=.env dist/main.js",
     "test": "jest --runInBand --coverage"
   },
   "dependencies": {

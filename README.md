@@ -9,12 +9,15 @@
 From the repository root with Node.js 26.15.0 LTS (see `.nvmrc`) and a PostgreSQL database:
 
 ```sh
+cp -n apps/api/.env.example apps/api/.env
+# Set DATABASE_URL in apps/api/.env to match your local PostgreSQL.
 npm ci --prefix apps/api
 npm run build --prefix apps/api
-# Set DATABASE_URL before applying the schema and starting the API.
 npm run migration:run --prefix apps/api
 npm start --prefix apps/api
 ```
+
+Both commands load `apps/api/.env` when it exists. Values already exported in the shell take precedence. The real `.env` stays out of Git.
 
 The API listens on port 3000 by default (`PORT` overrides it). Open `/health` for the status and uptime, use `GET /tasks` to list tasks, and send a JSON body such as `{"title":"Write the README"}` to `POST /tasks` to create one. The request DTO trims titles and returns HTTP 400 with a message array for missing, blank or non-string titles and unexpected fields.
 
@@ -33,7 +36,7 @@ npm ci --prefix apps/web
 npm run dev --prefix apps/web
 ```
 
-Open the address printed by Vite (normally `http://localhost:5173`). Vite proxies `/tasks` and `/health` to `http://127.0.0.1:3000`. Set `API_ORIGIN` to override the local API address. Run `npm run build --prefix apps/web` to check and build the frontend.
+Open the address printed by Vite (normally `http://localhost:5173`). Vite proxies `/tasks` and `/health` to `http://127.0.0.1:3000`. To override it, copy `apps/web/.env.example` to `apps/web/.env` and edit `API_ORIGIN`. Run `npm run build --prefix apps/web` to check and build the frontend.
 
 The production Docker image serves the SPA at `/` and the API on the same origin. Build it from the repository root with `docker build -f apps/api/Dockerfile -t cheq-task-manager .`. The open page reports API outages and polls health. When all application containers are down, the shared server cannot serve a new page load.
 

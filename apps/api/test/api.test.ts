@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
-import { configureApp } from '../src/create-app';
+import { configureApp } from '../src/main';
 import { TaskEntity } from '../src/modules/task/entity/task.entity';
 
 describe('Task API over HTTP', () => {

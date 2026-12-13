@@ -1,4 +1,4 @@
-import { databaseOptions } from '../src/db/database.options';
+import { databaseOptions } from '../src/db/data-source';
 
 describe(databaseOptions.name, () => {
   const originalEnv = process.env;

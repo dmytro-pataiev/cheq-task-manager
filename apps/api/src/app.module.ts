@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {TaskModule} from "./modules/task/task.module";
-import {databaseOptions} from "./db/database.options";
+import { databaseOptions } from './db/data-source';
 
 @Module({
   imports: [
