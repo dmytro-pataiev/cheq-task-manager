@@ -4,20 +4,49 @@
 
 [Live task manager](http://cheq-task-manager-969172058.eu-north-1.elb.amazonaws.com/) · [API health](http://cheq-task-manager-969172058.eu-north-1.elb.amazonaws.com/health)
 
-## Run the API locally
+## Local development prerequisites
+
+- **Docker Compose setup.** Install Docker Desktop or Docker Engine with the Compose v2 plugin, and start Docker before running the stack. Check that `docker info` and `docker compose version` work. Install Make if you want to use `make up`, `make down`, or `make logs`.
+- **Development on the host.** Install Node.js (see `.nvmrc`) and npm to run NestJS or Vite directly, or to run Jest. The API also needs a running PostgreSQL instance and a `DATABASE_URL` that points to it. Vite needs access to a running API. Install Make to use `make dev-api`, `make dev-web`, and `make test`.
+
+## Run locally with Docker Compose
+
+From the repository root, run:
+
+```sh
+make up
+```
+
+The default host port is **3000**. Open [Task Manager](http://127.0.0.1:3000/) or check [API health](http://127.0.0.1:3000/health).
+
+To change the host port at startup, set `CHEQ_PORT`:
+
+```sh
+CHEQ_PORT=3001 make up
+```
+
+Open [http://127.0.0.1:3001/](http://127.0.0.1:3001/). The browser sends requests to relative paths such as `/tasks` and `/health`, so the frontend and API both use port 3001 on the host. NestJS still listens on port 3000 inside the container.
+
+Compose starts PostgreSQL, runs the TypeORM migrations and starts the app. NestJS serves the React build and API on the same origin. The stack uses a private Docker network and built-in local database credentials. It needs no AWS access or `.env` file.
+
+- `make logs` follows logs from the app and PostgreSQL.
+- `make down` stops the stack and keeps PostgreSQL data in the named volume.
+- `docker compose down --volumes` stops the stack and deletes its local database data.
+- `make test` installs API dependencies and runs Jest with coverage on the host. Use the Node.js version in `.nvmrc`.
+
+Without Make, use `docker compose up --build --wait` and `docker compose down`.
+
+## Run the API locally without Docker
 
 From the repository root with Node.js 26.15.0 LTS (see `.nvmrc`) and a PostgreSQL database:
 
 ```sh
 cp -n apps/api/.env.example apps/api/.env
 # Set DATABASE_URL in apps/api/.env to match your local PostgreSQL.
-npm ci --prefix apps/api
-npm run build --prefix apps/api
-npm run migration:run --prefix apps/api
-npm start --prefix apps/api
+make dev-api
 ```
 
-Both commands load `apps/api/.env` when it exists. Values already exported in the shell take precedence. The real `.env` stays out of Git.
+`make dev-api` installs dependencies, builds the API, applies migrations and starts the server in the foreground. The migration and start commands load `apps/api/.env` when it exists. Values already exported in the shell take precedence. The real `.env` stays out of Git.
 
 The API listens on port 3000 by default (`PORT` overrides it). Open `/health` for the status and uptime, use `GET /tasks` to list tasks, and send a JSON body such as `{"title":"Write the README"}` to `POST /tasks` to create one. The request DTO trims titles and returns HTTP 400 with a message array for missing, blank or non-string titles and unexpected fields.
 
@@ -27,16 +56,16 @@ Run TypeORM migrations explicitly with an administrative database connection. Th
 
 Run the API on a host with network access to the database endpoint. `/health` reports process liveness.
 
-## Run the frontend locally
+## Run the frontend locally with Vite
 
-Start the API, then run these commands from the repository root in another terminal:
+Start the API with `make dev-api`, then copy the frontend environment template and start Vite from the repository root in another terminal:
 
 ```sh
-npm ci --prefix apps/web
-npm run dev --prefix apps/web
+cp -n apps/web/.env.example apps/web/.env
+make dev-web
 ```
 
-Open the address printed by Vite (normally `http://localhost:5173`). Vite proxies `/tasks` and `/health` to `http://127.0.0.1:3000`. To override it, copy `apps/web/.env.example` to `apps/web/.env` and edit `API_ORIGIN`. Run `npm run build --prefix apps/web` to check and build the frontend.
+`make dev-web` installs the frontend dependencies and starts the Vite development server. Open the address printed by Vite (normally `http://localhost:5173`). Vite proxies `/tasks` and `/health` to `http://127.0.0.1:3000`. If the API uses a different host port, set the proxy target when starting Vite (for example, `API_ORIGIN=http://127.0.0.1:3001 make dev-web`). To keep the setting between runs, edit `API_ORIGIN` in `apps/web/.env`. Run `npm run build --prefix apps/web` to check and build the frontend.
 
 The production Docker image serves the SPA at `/` and the API on the same origin. Build it from the repository root with `docker build -f apps/api/Dockerfile -t cheq-task-manager .`. The open page reports API outages and polls health. When all application containers are down, the shared server cannot serve a new page load.
 
@@ -87,11 +116,17 @@ The public ALB serves a single origin. It sends traffic to either private EC2, e
 
 ### Scalability
 
-For 10× traffic, load-test the read and write mix first and measure ALB p95 latency, target CPU and RDS connections. Raise the Auto Scaling group maximum above two and use ALB requests per target or CPU as a scaling signal. Set a PostgreSQL connection-pool budget per replica so scaling EC2 does not exhaust RDS. Add pagination and a matching sort index before `GET /tasks` becomes dominated by full-table reads. Consider a larger RDS instance or RDS Proxy if database metrics show a bottleneck. Move static assets to a CDN if serving the SPA is a measurable share of load.
+For 10× traffic, load-test the read and write mix first and measure ALB p95 latency, target CPU and RDS connections. Update the rollout script to handle a variable number of instances, then raise the Auto Scaling group maximum above two and use ALB requests per target or CPU as a scaling signal. Set a PostgreSQL connection-pool budget per replica so scaling EC2 does not exhaust RDS. Add pagination and a matching sort index before `GET /tasks` becomes dominated by full-table reads. Consider a larger RDS instance or RDS Proxy if database metrics show a bottleneck. Move static assets to a CDN if serving the SPA is a measurable share of load.
+
+If the service needs more flexible scaling and rollout controls, consider moving the container to Kubernetes on Amazon EKS. A Deployment can manage rolling updates, and a Horizontal Pod Autoscaler can adjust the number of pods based on metrics. Keep the PostgreSQL connection budget in mind when setting the maximum replica count.
 
 ### Observability
 
-Ship the existing request logs from both containers to CloudWatch Logs with bounded retention. Add request IDs so app logs and error tracking can be correlated with a release. Create alarms for ALB target 5xx, p95 response time, unhealthy targets and RDS connection or storage pressure. Add an external availability check for `/health` and a read-only synthetic check for `/tasks` so a functioning process with a failed database is visible. Use a managed error tracker for uncaught backend exceptions and browser errors, tagged with the commit SHA.
+Ship the existing request logs from both containers to CloudWatch Logs with bounded retention. Add request IDs so app logs and error tracking can be correlated with a release. Create alarms for ALB target 5xx, p95 response time, unhealthy targets and RDS connection or storage pressure. Add an external availability check for `/health` and a read-only synthetic check for `/tasks` so a functioning process with a failed database is visible. Use Sentry to capture uncaught NestJS exceptions and React browser errors. Tag events with the deployment environment and commit SHA so regressions can be traced to a release.
+
+Expose a private NestJS metrics endpoint for Prometheus to scrape. Track request counts and latency by route, task creation outcomes, and PostgreSQL connection-pool usage. Use Grafana dashboards to compare those application metrics with ALB traffic and RDS resource usage.
+
+Enable PostgreSQL slow query logging in the RDS parameter group with `log_min_duration_statement` and export PostgreSQL logs to CloudWatch Logs. Start with a threshold based on the API's latency budget, then use the slow query logs to investigate missing indexes and expensive queries.
 
 ### AI utilization
 
@@ -100,3 +135,9 @@ AI helped scaffold Terraform, NestJS/Jest, the React UI, and the release workflo
 ### Demo assumptions
 
 The public demo uses HTTP and has no end-user authentication. Use test data only. The API tier spans two availability zones, while RDS and NAT are single-AZ for this demo. Central monitoring and error tracking above describe follow-up work. Terraform state is local and excluded from Git.
+
+The current rollout script hardcodes a fleet of exactly two EC2 instances and updates them one at a time. It stops if the Auto Scaling group has any other number of healthy, in-service instances. This fixed fleet size must be addressed before enabling dynamic scaling.
+
+ESLint and Prettier setup is follow-up work. The current pipeline runs tests and builds the application image. Lint and formatting checks can run before the build once both tools are configured for the API and frontend.
+
+For the demo, the one-off TypeORM migration container uses the RDS admin secret because migrations need to create or alter schema objects and update the migration history table. The running API uses the separate `cheq_api` role with permission to read and insert tasks. In production, use a dedicated `cheq_migrator` role and secret with privileges limited to managing the application schema and its migration history.

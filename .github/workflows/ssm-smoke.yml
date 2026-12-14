@@ -1,6 +1,8 @@
 name: EC2 SSM smoke test
 
 on:
+#  push:
+#    branches: [ main ]
   workflow_dispatch:
 
 permissions:
