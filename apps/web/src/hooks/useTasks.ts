@@ -27,7 +27,7 @@ export function useTasks() {
     setSaving(true);
     try {
       const task = await createTask(title);
-      setTasks(items => [...items, task]);
+      setTasks(items => [task, ...items]);
     } finally {
       setSaving(false);
     }

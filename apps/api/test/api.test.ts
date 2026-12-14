@@ -70,7 +70,7 @@ describe('Task API over HTTP', () => {
     const list = await fetch(url + '/tasks');
     expect(await list.json()).toEqual([task]);
     expect(insert).toHaveBeenCalledWith(expect.objectContaining({ title: task.title }));
-    expect(find).toHaveBeenCalledWith({ order: { createdAt: 'ASC', id: 'ASC' } });
+    expect(find).toHaveBeenCalledWith({ order: { id: 'DESC' } });
   });
 
   it.each([{}, { title: null }, { title: 123 }, { title: '' }, { title: '   ' }])(

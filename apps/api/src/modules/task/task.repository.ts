@@ -10,7 +10,7 @@ export class TaskRepository {
   constructor(@InjectRepository(TaskEntity) private readonly tasks: Repository<TaskEntity>) {}
 
   async list(): Promise<TaskResponseDto[]> {
-    const tasks = await this.tasks.find({ order: { createdAt: 'ASC', id: 'ASC' } });
+    const tasks = await this.tasks.find({ order: { id: 'DESC' } });
     return plainToInstance(TaskResponseDto, tasks);
   }
 
